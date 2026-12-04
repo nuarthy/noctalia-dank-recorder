@@ -2,8 +2,8 @@
 -- Dank Recorder - the canvas confirmation bar ([[layer]] "confirm").
 --
 -- Shown by the service while a recording is armed. It reports the canvas that will
--- be captured and offers the same five actions as the DMS bar: Full screen, Region,
--- Sound/Muted, Cancel and Start recording, plus Move.
+-- be captured and offers the same actions as the DMS bar: Full screen, Region,
+-- Sound/Sound off, Mic/Mic off, Cancel and Start recording, plus Move.
 --
 -- The bar is a layer surface, so the plugin owns its geometry: the service places it
 -- with noctalia.layer.configure() before it shows the bar, and the Move control swaps it
@@ -47,6 +47,10 @@ function cmdAudio()
     send("toggle-audio")
 end
 
+function cmdMic()
+    send("toggle-mic")
+end
+
 function cmdCancel()
     send("cancel")
 end
@@ -80,9 +84,12 @@ local function render()
     local selecting = status.selecting == true
     -- Move swaps the bar between the two edges, so the tooltip names where it goes.
     local moveTooltip = if (status.position or "bottom") == "top" then tr("confirm.move-down-tooltip") else tr("confirm.move-up-tooltip")
-    local audioText = status.audioText or tr("audio.sound")
-    local audioIcon = status.audioIcon or "volume"
-    local audioOn = status.audioOn == true
+    local soundText = status.soundText or tr("audio.sound")
+    local soundIcon = status.soundIcon or "volume"
+    local soundOn = status.soundOn == true
+    local micText = status.micText or tr("audio.mic-off")
+    local micIcon = status.micIcon or "microphone-off"
+    local micOn = status.micOn == true
     local isRegion = status.isRegion == true
 
     -- The layer gives the bar its exact size, so the card is drawn here: one row of
@@ -173,12 +180,20 @@ local function render()
                 onClick = "cmdReselect",
             }),
             ui.button({
-                text = audioText,
-                glyph = audioIcon,
-                variant = if audioOn then "secondary" else "outline",
+                text = soundText,
+                glyph = soundIcon,
+                variant = if soundOn then "secondary" else "outline",
                 controlSize = "md",
-                tooltip = tr("confirm.audio-tooltip"),
+                tooltip = tr("confirm.sound-tooltip"),
                 onClick = "cmdAudio",
+            }),
+            ui.button({
+                text = micText,
+                glyph = micIcon,
+                variant = if micOn then "secondary" else "outline",
+                controlSize = "md",
+                tooltip = tr("confirm.mic-tooltip"),
+                onClick = "cmdMic",
             }),
             ui.button({
                 text = tr("confirm.cancel"),

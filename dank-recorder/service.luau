@@ -24,6 +24,8 @@ local LOG_TAIL_BYTES = 1500
 
 -- The confirmation bar's [[layer]] entry. Layers are addressed by their local id.
 local CONFIRM_LAYER = "confirm"
+-- The editor is a [[panel]], addressed by its full entry id.
+local EDITOR_PANEL = "nuarthy/dank-recorder:editor"
 -- Gap between the bar and the output edge it sits on.
 local CONFIRM_INSET = 24
 
@@ -136,10 +138,11 @@ local function encoderMode()
     return if confString("encoder_mode", "auto") == "cpu" then "cpu" else "auto"
 end
 
--- Runtime audio override. Noctalia plugins cannot write their own settings, so the
--- bar's Sound button mutes for this session instead of editing `audio_source`.
-local audioOverride = nil
-local audioLastSource = nil
+-- Runtime audio overrides. Noctalia plugins cannot write their own settings, so the
+-- confirmation bar's Sound and Mic buttons override `audio_source` for this session.
+-- They are independent: the setting only gives the starting pair.
+local soundOverride = nil
+local micOverride = nil
 
 local function configuredAudioSource()
     local value = confString("audio_source", "output")
@@ -149,11 +152,34 @@ local function configuredAudioSource()
     return "output"
 end
 
-local function audioSource()
-    if audioOverride ~= nil then
-        return audioOverride
+local function soundEnabled()
+    if soundOverride ~= nil then
+        return soundOverride
     end
-    return configuredAudioSource()
+    local source = configuredAudioSource()
+    return source == "output" or source == "both"
+end
+
+local function micEnabled()
+    if micOverride ~= nil then
+        return micOverride
+    end
+    local source = configuredAudioSource()
+    return source == "input" or source == "both"
+end
+
+-- The gsr audio source from the two toggles: desktop output, microphone, both, or none.
+local function audioSource()
+    local sound = soundEnabled()
+    local mic = micEnabled()
+    if sound and mic then
+        return "both"
+    elseif sound then
+        return "output"
+    elseif mic then
+        return "input"
+    end
+    return "none"
 end
 
 local function audioArgument()
@@ -190,6 +216,15 @@ local function audioIcon()
         return "headphones"
     end
     return "volume"
+end
+
+-- Labels for the two individual buttons on the confirmation bar.
+local function soundText()
+    return if soundEnabled() then tr("audio.sound") else tr("audio.sound-off")
+end
+
+local function micText()
+    return if micEnabled() then tr("audio.mic") else tr("audio.mic-off")
 end
 
 -- ── State ──────────────────────────────────────────────────────────────────
@@ -246,6 +281,12 @@ local function publish()
         audioText = audioText(),
         audioIcon = audioIcon(),
         audioSource = audioSource(),
+        soundOn = soundEnabled(),
+        soundText = soundText(),
+        soundIcon = if soundEnabled() then "volume" else "volume-off",
+        micOn = micEnabled(),
+        micText = micText(),
+        micIcon = if micEnabled() then "microphone" else "microphone-off",
         target = if armed.isRegion then tr("confirm.selected-region") else tr("confirm.live-desktop"),
         isRegion = armed.isRegion,
         outputs = #noctalia.outputs(),
@@ -684,6 +725,21 @@ end
 -- helpers below are reached from the asynchronous source resolution.
 local launchCandidate, advanceCandidate, arm
 
+-- Show the editor for a recording. The panel reads "editor-file" in onOpen, so a panel
+-- that is already open picks the new file up through its watch instead of being toggled
+-- shut and open again. `editor-open` is published by the panel itself.
+local function openEditor(file)
+    if file == "" then
+        return
+    end
+    noctalia.state.set("editor-file", file)
+    if noctalia.state.get("editor-open") == true then
+        return
+    end
+    log(`opening the editor: {file}`)
+    noctalia.togglePanel(EDITOR_PANEL)
+end
+
 local function finishStop()
     pid = 0
     setState("idle")
@@ -702,6 +758,9 @@ local function finishStop()
         lastFile = file
         log(`recording saved: {file}`)
         notifyInfo("notify.saved", file)
+        if confBool("open_editor", true) then
+            openEditor(file)
+        end
     else
         log(`recording stopped with no output file: {file}`)
         notifyInfo("notify.stopped", tr("notify.no-file"))
@@ -1227,15 +1286,15 @@ local function togglePause()
 end
 
 local function toggleAudio()
-    if audioSource() ~= "none" then
-        audioLastSource = audioSource()
-        audioOverride = "none"
-        publish()
-        return "muted"
-    end
-    audioOverride = if audioLastSource ~= nil and audioLastSource ~= "none" then audioLastSource else "output"
+    soundOverride = not soundEnabled()
     publish()
-    return "sound"
+    return if soundOverride then "sound" else "muted"
+end
+
+local function toggleMic()
+    micOverride = not micEnabled()
+    publish()
+    return if micOverride then "microphone" else "mic-off"
 end
 
 local function openFolder()
@@ -1251,6 +1310,22 @@ local function openLast()
     return "opened"
 end
 
+-- Open the editor for the last recording this session produced. The popout's Edit button
+-- and `edit-last` reach this after the editor was closed.
+local function editLast()
+    if lastFile == "" then
+        notifyInfo("notify.no-recording")
+        return "empty"
+    end
+    local info = noctalia.fileInfo(lastFile)
+    if info == nil or info.isDir then
+        notifyError("notify.missing-recording", lastFile)
+        return "missing"
+    end
+    openEditor(lastFile)
+    return "opened"
+end
+
 local function statusJson()
     return noctalia.json.encode({
         state = recState,
@@ -1260,6 +1335,8 @@ local function statusJson()
         lastFile = lastFile,
         error = lastError,
         audioSource = audioSource(),
+        soundOn = soundEnabled(),
+        micOn = micEnabled(),
         gpus = gpuSummary,
         caps = capsSummary,
         outputDir = outputDirectory(),
@@ -1329,10 +1406,14 @@ local function handleAction(action, payload)
         return togglePause()
     elseif action == "toggle-audio" then
         return toggleAudio()
+    elseif action == "toggle-mic" or action == "toggle-microphone" then
+        return toggleMic()
     elseif action == "open-folder" then
         return openFolder()
     elseif action == "open-last" then
         return openLast()
+    elseif action == "edit-last" or action == "edit" then
+        return editLast()
     elseif action == "status" then
         local json = statusJson()
         log(`status: {json}`)
@@ -1412,7 +1493,8 @@ end
 
 function onConfigChanged()
     log("settings changed")
-    audioOverride = nil
+    soundOverride = nil
+    micOverride = nil
     -- The setting wins over a position the Move control saved earlier, so changing it in
     -- the settings GUI always takes effect.
     local configured = configuredPosition()

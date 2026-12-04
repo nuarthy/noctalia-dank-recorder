@@ -11,20 +11,21 @@
 #   shortcut.luau control-center tile mirroring the same state.
 #   popout.luau   right-click panel: Full screen / Region, pause, open recordings.
 #   confirm.luau  the canvas bar shown before a recording starts.
+#   editor.luau   the post-recording preview and trim/speed/crop editor.
 #
-# Settings are plugin-level ([[setting]] at the root), so the service, the widget,
-# the tile and both panels read one set through noctalia.getConfig().
+# Settings are plugin-level ([[setting]] at the root), so every entry reads one set
+# through noctalia.getConfig().
 
 id = "nuarthy/dank-recorder"
 name = "Dank Recorder"
-version = "1.1.6"
+version = "1.2.0"
 plugin_api = 36
 author = "nuarthy"
 license = "MIT"
 icon = "video"
-description = "Screen recorder with a canvas confirmation bar, GPU encoding and a CPU fallback."
-tags = ["recording", "video", "screen", "gpu-screen-recorder"]
-dependencies = ["gpu-screen-recorder", "slurp"]
+description = "Screen recorder with a canvas confirmation bar, a preview editor, GPU encoding and a CPU fallback."
+tags = ["recording", "video", "screen", "gpu-screen-recorder", "editor"]
+dependencies = ["gpu-screen-recorder", "slurp", "ffmpeg"]
 
 # ── Capture ──────────────────────────────────────────────────────────────────
 
@@ -181,6 +182,13 @@ description_key = "settings.notify.description"
 default = true
 
 [[setting]]
+key = "open_editor"
+type = "bool"
+label_key = "settings.open_editor.label"
+description_key = "settings.open_editor.description"
+default = true
+
+[[setting]]
 key = "output_dir"
 type = "folder"
 label_key = "settings.output_dir.label"
@@ -241,4 +249,22 @@ exclusive_zone = 0
 keyboard = "none"
 output = "focused"
 visible = false
+
+# The post-recording editor. A persistent panel, so opening the control center or the
+# popout does not throw away an unsaved trim; it stays until its Close button, Escape, or
+# the shell closes it. It is centered and sized here because panel geometry is host-owned.
+# Persistent panels cannot host ui.select dropdowns, so the speed and crop choices are
+# segmented buttons and the trim and crop values are sliders.
+[[panel]]
+id = "editor"
+entry = "editor.luau"
+width = 1000
+height = 680
+placement = "floating"
+position = "center"
+open_near_click = false
+dismiss_on_outside_click = false
+persistent = true
+# Above fullscreen windows: the editor pops up over the app that was just recorded.
+layer = "overlay"
 

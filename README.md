@@ -1,7 +1,8 @@
 # Dank Recorder
 
-Noctalia v5 screen recorder plugin. The plugin lives in [`dank-recorder/`](dank-recorder/);
-`catalog.toml` indexes it so this repository can be added as a Noctalia plugin source:
+Noctalia v5 screen recorder plugin with a post-recording preview editor. The plugin lives
+in [`dank-recorder/`](dank-recorder/); `catalog.toml` indexes it so this repository can be
+added as a Noctalia plugin source:
 
 ```shell
 noctalia msg plugins source add nuarthy git https://github.com/nuarthy/noctalia-dank-recorder

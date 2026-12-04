@@ -71,6 +71,10 @@ function cmdOpenLatest()
     send("open-last")
 end
 
+function cmdEditLatest()
+    send("edit-last", true)
+end
+
 function cmdClose()
     panel.close()
 end
@@ -212,6 +216,7 @@ local function footerControls()
 end
 
 local function render()
+    local hasLast = type(status.lastFile) == "string" and status.lastFile ~= ""
     local rows = {
         ui.row({ gap = 8, align = "center", width = "100%" }, {
             ui.column({ gap = 2, flexGrow = 1 }, {
@@ -227,6 +232,14 @@ local function render()
                     color = "on_surface_variant",
                     maxLines = 2,
                 }),
+            }),
+            ui.button({
+                glyph = "edit",
+                variant = "ghost",
+                controlSize = "sm",
+                tooltip = tr("popout.edit-tooltip"),
+                visible = hasLast,
+                onClick = "cmdEditLatest",
             }),
             ui.button({
                 glyph = "x",
