@@ -29,7 +29,7 @@ local ASPECTS = {
     { id = "4:3", label = "4:3", ratio = 4 / 3 },
     { id = "21:9", label = "21:9", ratio = 21 / 9 },
 }
--- The shortest clip the trim handles produce. Below this the encoder has nothing to do.
+-- The shortest clip the trim points produce. Below this the encoder has nothing to do.
 local MIN_CLIP = 0.3
 -- How long "Delete?", "Replace?" and the close confirmation stay armed.
 local CONFIRM_MS = 4000
@@ -297,6 +297,8 @@ local historyIndex = 1
 
 -- "speed" or "crop"; nil closes the contextual row under the timeline.
 local tool = nil
+-- Which point the timeline bar moves: the playhead, the trim start, or the trim end.
+local timelineMode = "playhead"
 
 -- Deadlines for the two-step buttons. Anything left over is cleared by update().
 local pending = { save = 0, delete = 0, close = 0 }
@@ -641,6 +643,7 @@ local function loadFile(path, options)
     preview.error = ""
     clearConfirmations()
     tool = nil
+    timelineMode = "playhead"
     render()
 
     if not noctalia.commandExists("ffmpeg") or not noctalia.commandExists("ffprobe") then
@@ -744,6 +747,7 @@ local function resetEditor()
     history = {}
     historyIndex = 1
     playhead = 0
+    timelineMode = "playhead"
 end
 
 -- ── Export ─────────────────────────────────────────────────────────────────
@@ -1127,6 +1131,8 @@ function onPlayPause()
     if playhead >= editedDuration() - 0.001 then
         playhead = 0
     end
+    -- Playback always drives the playhead, even if a trim point was selected.
+    timelineMode = "playhead"
     playing = true
     lastFrameIndex = -1
     lastTenths = -1
@@ -1134,30 +1140,56 @@ function onPlayPause()
     render()
 end
 
-function onScrub(value)
+-- The timeline bar moves one selected point. Selecting Start or End also moves the
+-- preview to that edge, so the frame under the point is visible while trimming.
+function onTimelineMode(mode)
+    if mode ~= "playhead" and mode ~= "start" and mode ~= "end" then
+        return
+    end
     pausePlayback()
-    playhead = clamp(tonumber(value) or 0, 0, editedDuration())
+    timelineMode = mode
+    if mode == "start" then
+        playhead = 0
+    elseif mode == "end" then
+        playhead = editedDuration()
+    end
     render()
 end
 
-function onTrimStart(value)
+function onModePlayhead()
+    onTimelineMode("playhead")
+end
+
+function onModeStart()
+    onTimelineMode("start")
+end
+
+function onModeEnd()
+    onTimelineMode("end")
+end
+
+function onTimeline(value)
     pausePlayback()
-    local sourceTime = edit.start + playhead * edit.speed
-    edit.start = clamp(tonumber(value) or 0, 0, math.max(0, edit.finish - MIN_CLIP))
-    playhead = clamp((sourceTime - edit.start) / edit.speed, 0, editedDuration())
+    local sourceTime = clamp(tonumber(value) or 0, 0, source.duration)
+    if timelineMode == "start" then
+        edit.start = clamp(sourceTime, 0, math.max(0, edit.finish - MIN_CLIP))
+        -- The preview follows the point being moved, not the old playhead.
+        playhead = 0
+    elseif timelineMode == "end" then
+        local low = math.min(edit.start + MIN_CLIP, math.max(0, source.duration - 0.05))
+        edit.finish = clamp(sourceTime, low, source.duration)
+        playhead = editedDuration()
+    else
+        local clamped = clamp(sourceTime, edit.start, edit.finish)
+        playhead = clamp((clamped - edit.start) / edit.speed, 0, editedDuration())
+    end
     render()
 end
 
-function onTrimEnd(value)
-    pausePlayback()
-    local low = math.min(edit.start + MIN_CLIP, math.max(0, source.duration - 0.05))
-    edit.finish = clamp(tonumber(value) or 0, low, source.duration)
-    clampPlayhead()
-    render()
-end
-
-function onTrimCommit()
-    commitEdit()
+function onTimelineCommit()
+    if timelineMode ~= "playhead" then
+        commitEdit()
+    end
 end
 
 function onToggleSound()
@@ -1554,6 +1586,18 @@ local function statusLine()
     })
 end
 
+-- The host sizes an image without an explicit height to its width, which would make the
+-- preview square. The card grows, but the image keeps a fixed height per tool so it
+-- always fits the panel and the frame sequence is drawn as a rectangle.
+local function previewImageHeight()
+    if tool == "crop" then
+        return 190
+    elseif tool == "speed" then
+        return 240
+    end
+    return 280
+end
+
 local function previewSection()
     local frame = preview.ready and previewFramePath() or nil
     if frame ~= nil then
@@ -1571,7 +1615,8 @@ local function previewSection()
             ui.image({
                 key = "frame",
                 path = frame,
-                flexGrow = 1,
+                width = 880,
+                height = previewImageHeight(),
                 fit = "contain",
                 radius = 10,
             }),
@@ -1618,23 +1663,17 @@ local function previewSection()
     })
 end
 
-local function trimRow(key, glyph, label, value, min, max, time, enabled, onChange)
-    return ui.row({ height = 32, gap = 8, align = "center" }, {
-        ui.glyph({ name = glyph, size = 14, color = "on_surface_variant", width = 16 }),
-        ui.label({ text = label, width = 40, fontSize = 12, color = "on_surface_variant" }),
-        ui.slider({
-            key = key,
-            min = min,
-            max = if max > min then max else min + 0.1,
-            step = 0.05,
-            value = value,
-            flexGrow = 1,
-            controlSize = "sm",
-            enabled = enabled,
-            onChange = onChange,
-            onDragEnd = "onTrimCommit",
-        }),
-        ui.label({ text = formatTime(time), width = 58, fontSize = 12, textAlign = "end" }),
+-- One bar with three points. The bar is the only control with a real drag, so the mode
+-- buttons choose which point it moves; the other two stay visible as markers.
+local function timelineModeButton(label, mode, handler)
+    local selected = timelineMode == mode
+    return ui.button({
+        text = label,
+        variant = if selected then "primary" else "secondary",
+        controlSize = "sm",
+        selected = selected,
+        enabled = not export.running,
+        onClick = handler,
     })
 end
 
@@ -1646,6 +1685,14 @@ local function timelineSection()
     local busy = export.running
     local selection = `{formatTime(edit.start)} – {formatTime(edit.finish)}`
     local speedChip = if math.abs(edit.speed - 1) > 0.001 then formatSpeed(edit.speed) else nil
+    -- The bar's handle is the selected point. Source time keeps it aligned with the
+    -- markers even when the speed changes.
+    local activeValue = edit.start + playhead * edit.speed
+    if timelineMode == "start" then
+        activeValue = edit.start
+    elseif timelineMode == "end" then
+        activeValue = edit.finish
+    end
 
     local playRow = {
         ui.button({
@@ -1674,59 +1721,61 @@ local function timelineSection()
         })
     end
 
-    local track = ui.row({ height = 10, radius = 5, fill = "surface_variant", align = "stretch" }, {
+    local markerRow = ui.row({ height = 10, align = "stretch" }, {
         ui.box({ flexGrow = startFraction, fill = "surface_variant" }),
-        -- The in and out marks, so the two trim sliders below have a visible edge on the
-        -- track; the red line is the playhead.
-        ui.box({ width = 3, radius = 1, fill = "primary" }),
-        ui.box({ flexGrow = playFraction - startFraction, fill = "primary/0.45" }),
+        ui.box({
+            width = 3,
+            radius = 1,
+            fill = if timelineMode == "start" then "primary" else "primary/0.6",
+        }),
+        ui.box({ flexGrow = playFraction - startFraction, fill = "primary/0.35" }),
         ui.box({ width = 2, fill = "error" }),
-        ui.box({ flexGrow = endFraction - playFraction, fill = "primary/0.45" }),
-        ui.box({ width = 3, radius = 1, fill = "primary" }),
+        ui.box({ flexGrow = endFraction - playFraction, fill = "primary/0.35" }),
+        ui.box({
+            width = 3,
+            radius = 1,
+            fill = if timelineMode == "end" then "primary" else "primary/0.6",
+        }),
         ui.box({ flexGrow = 1 - endFraction, fill = "surface_variant" }),
     })
 
     return ui.column({ gap = 6 }, {
         ui.row({ height = 30, gap = 8, align = "center" }, playRow),
-        ui.column({ gap = 0, paddingH = 6 }, { track }),
-        -- The playhead. Dragging it seeks; the track above follows it.
-        ui.row({ height = 32, gap = 8, align = "center" }, {
-            ui.slider({
-                key = "scrub",
-                min = 0,
-                max = math.max(0.1, editedDuration()),
-                step = 0.05,
-                value = playhead,
-                flexGrow = 1,
-                controlSize = "sm",
-                enabled = not busy and preview.ready,
-                onChange = "onScrub",
+        ui.row({ height = 30, gap = 6, align = "center" }, {
+            ui.label({
+                text = tr("editor.timeline"),
+                width = 52,
+                fontSize = 12,
+                fontWeight = "medium",
+                color = "on_surface",
+            }),
+            timelineModeButton(tr("editor.playhead"), "playhead", "onModePlayhead"),
+            timelineModeButton(tr("editor.start"), "start", "onModeStart"),
+            timelineModeButton(tr("editor.end"), "end", "onModeEnd"),
+            ui.spacer({ flexGrow = 1 }),
+            ui.label({
+                text = tr("editor.timeline-hint"),
+                fontSize = 11,
+                color = "on_surface_variant",
+                maxLines = 1,
             }),
         }),
-        -- The trim handles. Each is its own slider because the ui vocabulary has no
-        -- multi-handle track; the track above shows both edges and the playhead.
-        trimRow(
-            "trim-start",
-            "arrow-narrow-right",
-            tr("editor.start"),
-            edit.start,
-            0,
-            math.max(0.1, edit.finish - MIN_CLIP),
-            edit.start,
-            not busy,
-            "onTrimStart"
-        ),
-        trimRow(
-            "trim-end",
-            "arrow-narrow-left",
-            tr("editor.end"),
-            edit.finish,
-            math.min(edit.start + MIN_CLIP, math.max(0, source.duration - 0.05)),
-            source.duration,
-            edit.finish,
-            not busy,
-            "onTrimEnd"
-        ),
+        ui.column({ gap = 2, paddingH = 6 }, {
+            markerRow,
+            -- The bar itself. Its handle is the selected point, so dragging the bar
+            -- moves that point; this replaces the separate scrub and trim sliders.
+            ui.slider({
+                key = "timeline",
+                min = 0,
+                max = total,
+                step = 0.05,
+                value = activeValue,
+                controlSize = "md",
+                enabled = not busy and preview.ready,
+                onChange = "onTimeline",
+                onDragEnd = if timelineMode == "playhead" then nil else "onTimelineCommit",
+            }),
+        }),
     })
 end
 

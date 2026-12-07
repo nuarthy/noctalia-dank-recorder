@@ -158,9 +158,9 @@ The layout is built for one screen and one clip:
 | Part | What it does |
 | --- | --- |
 | Preview | The current frame at the playhead, with the crop applied, letterboxed in a dark card. |
-| Timeline | The whole recording as a bar: the unselected ends, the selected range in the accent colour, in and out marks, and a red playhead. |
-| Playhead | The slider under the timeline seeks; the red line and the preview follow it. |
-| **Start** and **End** | Two trim handles. Drag Start to drop the head, End to drop the tail. The output time under the play button follows both. |
+| Timeline | The whole recording as a bar: the unselected ends, the selected range in the accent colour, the in and out points, and the red playhead. |
+| Timeline bar | Drag the bar to move the selected point; the preview and the time label follow it. |
+| **Playhead**, **Start**, **End** | Choose the point the bar moves. Start and End trim the clip, and selecting one moves the preview to that edge. |
 | Play | Steps the preview in real time through the trimmed range at the chosen speed. |
 | **Undo**, **Redo** | Step through the trim, speed, sound and crop changes. The file name is not part of the history. |
 | **Sound** | Include or drop the recording's audio. It is disabled when the file has no audio track. |
@@ -185,9 +185,10 @@ speed. A crop change renders a new sequence; a long recording takes longer to pr
 preview needs `ffmpeg` and `ffprobe`; without them the panel explains what is missing and
 leaves the recording alone.
 
-The two trim handles are sliders under the timeline rather than a single multi-handle track.
-The plugin API exposes sliders with a real drag but no free-drag surface, so each handle
-keeps its own row; the track above them shows both edges and the playhead together.
+The timeline is one slider with a handle for the selected point. The in and out points are
+markers on the bar: choose **Start** or **End**, then drag the bar. The plugin API exposes
+sliders with a real drag but no free-drag surface for three handles on one track, so the bar
+moves one selected point at a time.
 
 ### Popout
 
@@ -309,8 +310,9 @@ differ because the host platform does:
   control swaps it between the bottom and top edges. Nothing else about the bar changed.
 - **The editor previews a frame sequence, not a live stream.** Plugin API 36 has no video
   node, so the preview is rendered by `ffmpeg` into JPEG frames and the playhead picks one;
-  the export still encodes from the original file. The trim handles are sliders rather than
-  a two-handle timeline for the same reason: sliders are the only control with a real drag.
+  the export still encodes from the original file. The timeline is one slider that moves the
+  selected point, with the in and out points as markers, because the UI has no free-drag
+  surface for three handles on one track.
 - **Sound and Mic are session overrides.** Plugins cannot write their own settings, so the
   bar's Sound and Mic buttons override the Audio setting until the shell restarts instead
   of persisting the change. The setting supplies the starting state for both.
