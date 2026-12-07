@@ -299,6 +299,9 @@ local historyIndex = 1
 local tool = nil
 -- Which point the timeline bar moves: the playhead, the trim start, or the trim end.
 local timelineMode = "playhead"
+-- The value the timeline slider was last rendered with. The host also fires onChange
+-- when a render pushes a value into the slider, so the handler ignores its own sync.
+local timelineValue = 0
 
 -- Deadlines for the two-step buttons. Anything left over is cleared by update().
 local pending = { save = 0, delete = 0, close = 0 }
@@ -1169,8 +1172,13 @@ function onModeEnd()
 end
 
 function onTimeline(value)
-    pausePlayback()
     local sourceTime = clamp(tonumber(value) or 0, 0, source.duration)
+    -- The host also fires onChange when render() pushes a value into the slider.
+    -- Ignore that sync so playback is not paused by its own frame updates.
+    if math.abs(sourceTime - timelineValue) < 0.03 then
+        return
+    end
+    pausePlayback()
     if timelineMode == "start" then
         edit.start = clamp(sourceTime, 0, math.max(0, edit.finish - MIN_CLIP))
         -- The preview follows the point being moved, not the old playhead.
@@ -1686,13 +1694,15 @@ local function timelineSection()
     local selection = `{formatTime(edit.start)} – {formatTime(edit.finish)}`
     local speedChip = if math.abs(edit.speed - 1) > 0.001 then formatSpeed(edit.speed) else nil
     -- The bar's handle is the selected point. Source time keeps it aligned with the
-    -- markers even when the speed changes.
+    -- points above the bar even when the speed changes.
     local activeValue = edit.start + playhead * edit.speed
     if timelineMode == "start" then
         activeValue = edit.start
     elseif timelineMode == "end" then
         activeValue = edit.finish
     end
+    -- Remember what this render sends to the slider; onTimeline ignores the echo.
+    timelineValue = activeValue
 
     local playRow = {
         ui.button({
@@ -1721,22 +1731,24 @@ local function timelineSection()
         })
     end
 
-    local markerRow = ui.row({ height = 10, align = "stretch" }, {
-        ui.box({ flexGrow = startFraction, fill = "surface_variant" }),
+    -- The in, playhead, and out points sit directly above the main bar. There is no
+    -- track background here, so this is not a second bar; the slider below is the bar.
+    local pointRow = ui.row({ height = 8, align = "stretch", paddingH = 2 }, {
+        ui.spacer({ flexGrow = math.max(0.001, startFraction) }),
         ui.box({
             width = 3,
             radius = 1,
             fill = if timelineMode == "start" then "primary" else "primary/0.6",
         }),
-        ui.box({ flexGrow = playFraction - startFraction, fill = "primary/0.35" }),
+        ui.spacer({ flexGrow = math.max(0.001, playFraction - startFraction) }),
         ui.box({ width = 2, fill = "error" }),
-        ui.box({ flexGrow = endFraction - playFraction, fill = "primary/0.35" }),
+        ui.spacer({ flexGrow = math.max(0.001, endFraction - playFraction) }),
         ui.box({
             width = 3,
             radius = 1,
             fill = if timelineMode == "end" then "primary" else "primary/0.6",
         }),
-        ui.box({ flexGrow = 1 - endFraction, fill = "surface_variant" }),
+        ui.spacer({ flexGrow = math.max(0.001, 1 - endFraction) }),
     })
 
     return ui.column({ gap = 6 }, {
@@ -1760,8 +1772,8 @@ local function timelineSection()
                 maxLines = 1,
             }),
         }),
-        ui.column({ gap = 2, paddingH = 6 }, {
-            markerRow,
+        ui.column({ gap = 0, paddingH = 6 }, {
+            pointRow,
             -- The bar itself. Its handle is the selected point, so dragging the bar
             -- moves that point; this replaces the separate scrub and trim sliders.
             ui.slider({

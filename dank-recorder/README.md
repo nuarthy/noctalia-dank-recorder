@@ -158,7 +158,7 @@ The layout is built for one screen and one clip:
 | Part | What it does |
 | --- | --- |
 | Preview | The current frame at the playhead, with the crop applied, letterboxed in a dark card. |
-| Timeline | The whole recording as a bar: the unselected ends, the selected range in the accent colour, the in and out points, and the red playhead. |
+| Timeline | The whole recording as the main bar, with the in and out points and the red playhead above it. |
 | Timeline bar | Drag the bar to move the selected point; the preview and the time label follow it. |
 | **Playhead**, **Start**, **End** | Choose the point the bar moves. Start and End trim the clip, and selecting one moves the preview to that edge. |
 | Play | Steps the preview in real time through the trimmed range at the chosen speed. |
@@ -186,9 +186,9 @@ preview needs `ffmpeg` and `ffprobe`; without them the panel explains what is mi
 leaves the recording alone.
 
 The timeline is one slider with a handle for the selected point. The in and out points are
-markers on the bar: choose **Start** or **End**, then drag the bar. The plugin API exposes
-sliders with a real drag but no free-drag surface for three handles on one track, so the bar
-moves one selected point at a time.
+marks directly above the bar: choose **Start** or **End**, then drag the bar. The plugin API
+exposes sliders with a real drag but no free-drag surface for three handles on one track, so
+the bar moves one selected point at a time.
 
 ### Popout
 
@@ -311,8 +311,8 @@ differ because the host platform does:
 - **The editor previews a frame sequence, not a live stream.** Plugin API 36 has no video
   node, so the preview is rendered by `ffmpeg` into JPEG frames and the playhead picks one;
   the export still encodes from the original file. The timeline is one slider that moves the
-  selected point, with the in and out points as markers, because the UI has no free-drag
-  surface for three handles on one track.
+  selected point, with the in and out points as marks above the bar, because the UI has no
+  free-drag surface for three handles on one track.
 - **Sound and Mic are session overrides.** Plugins cannot write their own settings, so the
   bar's Sound and Mic buttons override the Audio setting until the shell restarts instead
   of persisting the change. The setting supplies the starting state for both.
