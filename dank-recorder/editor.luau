@@ -33,11 +33,14 @@ local ASPECTS = {
 local MIN_CLIP = 0.3
 -- How long "Delete?", "Replace?" and the close confirmation stay armed.
 local CONFIRM_MS = 4000
--- Frames written per preview render. 480 keeps a long recording within a few megabytes
--- and a one-minute one at the 8 fps ceiling the frame tick can show.
-local PREVIEW_FRAMES = 480
-local PREVIEW_MAX_FPS = 8
+-- Frames written per preview render. 960 keeps a 30-second clip at 30 fps and a longer
+-- one within tens of megabytes; the export still uses the original frame rate.
+local PREVIEW_FRAMES = 960
+local PREVIEW_MAX_FPS = 30
 local PREVIEW_MIN_FPS = 0.1
+-- A click within this much of a trim end grabs that end instead of seeking.
+local GRAB_WINDOW_FRACTION = 0.025
+local GRAB_WINDOW_MIN = 0.15
 
 -- ── Small helpers ──────────────────────────────────────────────────────────
 
@@ -302,6 +305,9 @@ local timelineMode = "playhead"
 -- The value the timeline slider was last rendered with. The host also fires onChange
 -- when a render pushes a value into the slider, so the handler ignores its own sync.
 local timelineValue = 0
+-- A drag picks its point on the first change; later changes keep that point.
+local timelineDragging = false
+local lastTimelineChange = 0
 
 -- Deadlines for the two-step buttons. Anything left over is cleared by update().
 local pending = { save = 0, delete = 0, close = 0 }
@@ -647,6 +653,7 @@ local function loadFile(path, options)
     clearConfirmations()
     tool = nil
     timelineMode = "playhead"
+    timelineDragging = false
     render()
 
     if not noctalia.commandExists("ffmpeg") or not noctalia.commandExists("ffprobe") then
@@ -751,6 +758,7 @@ local function resetEditor()
     historyIndex = 1
     playhead = 0
     timelineMode = "playhead"
+    timelineDragging = false
 end
 
 -- ── Export ─────────────────────────────────────────────────────────────────
@@ -1136,6 +1144,7 @@ function onPlayPause()
     end
     -- Playback always drives the playhead, even if a trim point was selected.
     timelineMode = "playhead"
+    timelineDragging = false
     playing = true
     lastFrameIndex = -1
     lastTenths = -1
@@ -1143,34 +1152,8 @@ function onPlayPause()
     render()
 end
 
--- The timeline bar moves one selected point. Selecting Start or End also moves the
--- preview to that edge, so the frame under the point is visible while trimming.
-function onTimelineMode(mode)
-    if mode ~= "playhead" and mode ~= "start" and mode ~= "end" then
-        return
-    end
-    pausePlayback()
-    timelineMode = mode
-    if mode == "start" then
-        playhead = 0
-    elseif mode == "end" then
-        playhead = editedDuration()
-    end
-    render()
-end
-
-function onModePlayhead()
-    onTimelineMode("playhead")
-end
-
-function onModeStart()
-    onTimelineMode("start")
-end
-
-function onModeEnd()
-    onTimelineMode("end")
-end
-
+-- The bar has one handle. The first change of a drag picks the nearest point: a click
+-- near an end grabs that end, and a click anywhere else moves the playhead.
 function onTimeline(value)
     local sourceTime = clamp(tonumber(value) or 0, 0, source.duration)
     -- The host also fires onChange when render() pushes a value into the slider.
@@ -1178,6 +1161,21 @@ function onTimeline(value)
     if math.abs(sourceTime - timelineValue) < 0.03 then
         return
     end
+    local now = noctalia.nowMs()
+    if not timelineDragging or now - lastTimelineChange > 250 then
+        timelineDragging = true
+        local window = math.max(GRAB_WINDOW_MIN, source.duration * GRAB_WINDOW_FRACTION)
+        local startDistance = math.abs(sourceTime - edit.start)
+        local endDistance = math.abs(sourceTime - edit.finish)
+        if startDistance <= window and startDistance <= endDistance then
+            timelineMode = "start"
+        elseif endDistance <= window then
+            timelineMode = "end"
+        else
+            timelineMode = "playhead"
+        end
+    end
+    lastTimelineChange = now
     pausePlayback()
     if timelineMode == "start" then
         edit.start = clamp(sourceTime, 0, math.max(0, edit.finish - MIN_CLIP))
@@ -1195,6 +1193,7 @@ function onTimeline(value)
 end
 
 function onTimelineCommit()
+    timelineDragging = false
     if timelineMode ~= "playhead" then
         commitEdit()
     end
@@ -1484,10 +1483,10 @@ function onFrameTick(deltaMs)
     end
     local frame = playheadFrame()
     local tenths = math.floor(playhead * 10)
-    -- At 3× a 8 fps preview would otherwise swap 24 JPEGs a second; cap the visible
-    -- refresh near 12 fps. The playhead still advances every tick.
+    -- The preview tops out at 30 fps. Keep the visible refresh near that rate while the
+    -- playhead still advances every tick.
     local now = noctalia.nowMs()
-    if (frame ~= lastFrameIndex or tenths ~= lastTenths) and now - lastPlaybackRender >= 80 then
+    if (frame ~= lastFrameIndex or tenths ~= lastTenths) and now - lastPlaybackRender >= 33 then
         lastFrameIndex = frame
         lastTenths = tenths
         lastPlaybackRender = now
@@ -1671,20 +1670,6 @@ local function previewSection()
     })
 end
 
--- One bar with three points. The bar is the only control with a real drag, so the mode
--- buttons choose which point it moves; the other two stay visible as markers.
-local function timelineModeButton(label, mode, handler)
-    local selected = timelineMode == mode
-    return ui.button({
-        text = label,
-        variant = if selected then "primary" else "secondary",
-        controlSize = "sm",
-        selected = selected,
-        enabled = not export.running,
-        onClick = handler,
-    })
-end
-
 local function timelineSection()
     local total = math.max(source.duration, 0.001)
     local startFraction = clamp(edit.start / total, 0, 1)
@@ -1753,7 +1738,7 @@ local function timelineSection()
 
     return ui.column({ gap = 6 }, {
         ui.row({ height = 30, gap = 8, align = "center" }, playRow),
-        ui.row({ height = 30, gap = 6, align = "center" }, {
+        ui.row({ height = 24, gap = 8, align = "center" }, {
             ui.label({
                 text = tr("editor.timeline"),
                 width = 52,
@@ -1761,10 +1746,6 @@ local function timelineSection()
                 fontWeight = "medium",
                 color = "on_surface",
             }),
-            timelineModeButton(tr("editor.playhead"), "playhead", "onModePlayhead"),
-            timelineModeButton(tr("editor.start"), "start", "onModeStart"),
-            timelineModeButton(tr("editor.end"), "end", "onModeEnd"),
-            ui.spacer({ flexGrow = 1 }),
             ui.label({
                 text = tr("editor.timeline-hint"),
                 fontSize = 11,
@@ -1774,8 +1755,7 @@ local function timelineSection()
         }),
         ui.column({ gap = 0, paddingH = 6 }, {
             pointRow,
-            -- The bar itself. Its handle is the selected point, so dragging the bar
-            -- moves that point; this replaces the separate scrub and trim sliders.
+            -- The bar itself. Its handle grabs the nearest point; drag it to trim or seek.
             ui.slider({
                 key = "timeline",
                 min = 0,
@@ -1785,7 +1765,7 @@ local function timelineSection()
                 controlSize = "md",
                 enabled = not busy and preview.ready,
                 onChange = "onTimeline",
-                onDragEnd = if timelineMode == "playhead" then nil else "onTimelineCommit",
+                onDragEnd = "onTimelineCommit",
             }),
         }),
     })

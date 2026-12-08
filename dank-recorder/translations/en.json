@@ -166,7 +166,7 @@
   "editor.end": "End",
   "editor.timeline": "Timeline",
   "editor.playhead": "Playhead",
-  "editor.timeline-hint": "Drag the bar to move the selected point.",
+  "editor.timeline-hint": "Drag the bar near the start or end to trim; drag elsewhere to seek.",
   "editor.undo-tooltip": "Undo the last edit",
   "editor.redo-tooltip": "Redo the edit",
   "editor.sound": "Sound",

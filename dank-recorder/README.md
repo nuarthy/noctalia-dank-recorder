@@ -157,10 +157,11 @@ The layout is built for one screen and one clip:
 
 | Part | What it does |
 | --- | --- |
-| Preview | The current frame at the playhead, with the crop applied, letterboxed in a dark card. |
+| Preview | The current frame at the playhead, at up to 30 fps, with the crop applied, letterboxed in a dark card. |
 | Timeline | The whole recording as the main bar, with the in and out points and the red playhead above it. |
-| Timeline bar | Drag the bar to move the selected point; the preview and the time label follow it. |
-| **Playhead**, **Start**, **End** | Choose the point the bar moves. Start and End trim the clip, and selecting one moves the preview to that edge. |
+| Timeline bar | Drag the bar; its handle grabs the nearest point and the preview follows. |
+| **Start** and **End** points | The two end marks. Drag near one to trim; the preview moves to that edge. |
+| Playhead point | The red mark. Drag elsewhere on the bar to seek. |
 | Play | Steps the preview in real time through the trimmed range at the chosen speed. |
 | **Undo**, **Redo** | Step through the trim, speed, sound and crop changes. The file name is not part of the history. |
 | **Sound** | Include or drop the recording's audio. It is disabled when the file has no audio track. |
@@ -185,10 +186,10 @@ speed. A crop change renders a new sequence; a long recording takes longer to pr
 preview needs `ffmpeg` and `ffprobe`; without them the panel explains what is missing and
 leaves the recording alone.
 
-The timeline is one slider with a handle for the selected point. The in and out points are
-marks directly above the bar: choose **Start** or **End**, then drag the bar. The plugin API
+The timeline is one slider with one handle. The in and out points are marks directly above
+the bar: drag near a mark to grab it, then drag; a drag anywhere else seeks. The plugin API
 exposes sliders with a real drag but no free-drag surface for three handles on one track, so
-the bar moves one selected point at a time.
+the one handle follows the point you grab.
 
 ### Popout
 
@@ -309,10 +310,11 @@ differ because the host platform does:
   whose position the service sets with `noctalia.layer.configure()`, and its **Move**
   control swaps it between the bottom and top edges. Nothing else about the bar changed.
 - **The editor previews a frame sequence, not a live stream.** Plugin API 36 has no video
-  node, so the preview is rendered by `ffmpeg` into JPEG frames and the playhead picks one;
-  the export still encodes from the original file. The timeline is one slider that moves the
-  selected point, with the in and out points as marks above the bar, because the UI has no
-  free-drag surface for three handles on one track.
+  node, so the preview is rendered by `ffmpeg` into JPEG frames and the playhead picks one.
+  It is capped at 30 fps; the export still encodes from the original file at its source
+  frame rate. The timeline is one slider that follows the grabbed point, with the in and out
+  points as marks above the bar, because the UI has no free-drag surface for three handles on
+  one track.
 - **Sound and Mic are session overrides.** Plugins cannot write their own settings, so the
   bar's Sound and Mic buttons override the Audio setting until the shell restarts instead
   of persisting the change. The setting supplies the starting state for both.
