@@ -38,6 +38,9 @@ local CONFIRM_MS = 4000
 local PREVIEW_FRAMES = 960
 local PREVIEW_MAX_FPS = 30
 local PREVIEW_MIN_FPS = 0.1
+-- The host's image control clears the picture while a new frame loads. Keep the
+-- visible refresh below the loader's turnaround so playback does not blink.
+local PREVIEW_RENDER_MS = 50
 -- A click within this much of a trim end grabs that end instead of seeking.
 local GRAB_WINDOW_FRACTION = 0.025
 local GRAB_WINDOW_MIN = 0.15
@@ -1483,10 +1486,10 @@ function onFrameTick(deltaMs)
     end
     local frame = playheadFrame()
     local tenths = math.floor(playhead * 10)
-    -- The preview tops out at 30 fps. Keep the visible refresh near that rate while the
-    -- playhead still advances every tick.
+    -- The frames run at up to 30 fps, but the host's image control clears between loads.
+    -- Refresh the visible image at 20 fps so each load finishes before the next one.
     local now = noctalia.nowMs()
-    if (frame ~= lastFrameIndex or tenths ~= lastTenths) and now - lastPlaybackRender >= 33 then
+    if (frame ~= lastFrameIndex or tenths ~= lastTenths) and now - lastPlaybackRender >= PREVIEW_RENDER_MS then
         lastFrameIndex = frame
         lastTenths = tenths
         lastPlaybackRender = now
@@ -1622,7 +1625,7 @@ local function previewSection()
             ui.image({
                 key = "frame",
                 path = frame,
-                width = 880,
+                width = 640,
                 height = previewImageHeight(),
                 fit = "contain",
                 radius = 10,

@@ -157,7 +157,7 @@ The layout is built for one screen and one clip:
 
 | Part | What it does |
 | --- | --- |
-| Preview | The current frame at the playhead, at up to 30 fps, with the crop applied, letterboxed in a dark card. |
+| Preview | The current frame at the playhead, at up to 20 fps visible, with the crop applied, letterboxed in a dark card. |
 | Timeline | The whole recording as the main bar, with the in and out points and the red playhead above it. |
 | Timeline bar | Drag the bar; its handle grabs the nearest point and the preview follows. |
 | **Start** and **End** points | The two end marks. Drag near one to trim; the preview moves to that edge. |
@@ -311,10 +311,11 @@ differ because the host platform does:
   control swaps it between the bottom and top edges. Nothing else about the bar changed.
 - **The editor previews a frame sequence, not a live stream.** Plugin API 36 has no video
   node, so the preview is rendered by `ffmpeg` into JPEG frames and the playhead picks one.
-  It is capped at 30 fps; the export still encodes from the original file at its source
-  frame rate. The timeline is one slider that follows the grabbed point, with the in and out
-  points as marks above the bar, because the UI has no free-drag surface for three handles on
-  one track.
+  It writes frames at up to 30 fps and refreshes the visible image at 20 fps; the host's
+  image loader clears the picture while a new frame loads, so a faster refresh blinks. The
+  export still encodes from the original file at its source frame rate. The timeline is one
+  slider that follows the grabbed point, with the in and out points as marks above the bar,
+  because the UI has no free-drag surface for three handles on one track.
 - **Sound and Mic are session overrides.** Plugins cannot write their own settings, so the
   bar's Sound and Mic buttons override the Audio setting until the shell restarts instead
   of persisting the change. The setting supplies the starting state for both.
